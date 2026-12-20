@@ -1,0 +1,33 @@
+\begin{table}[!htbp]\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Дельта-хедж позиции V3 ($\pm25\%$, 30 дней, $\sigma=70\%$, издержки 5 б.п.). Все величины --- в б.п.\ капитала за 30 дней, 4000 траекторий.}\label{tab:sim}
+\begin{tabular}{@{}l rrr rrr@{}}\toprule
+& \multicolumn{3}{c}{ГБД} & \multicolumn{3}{c}{Мертон (скачки)} \\ \cmidrule(lr){2-4}\cmidrule(l){5-7}
+Стратегия & std $\varepsilon$ & ES$_{1\%}(\varepsilon)$ & издержки & std $\varepsilon$ & ES$_{1\%}(\varepsilon)$ & издержки \\ \midrule
+расписание, $\Delta t=$ 5 мин & 6{,}7 & \ensuremath{-}18 & 159{,}6 & 175{,}3 & \ensuremath{-}1\,148 & 147{,}4 \\
+расписание, $\Delta t=$ 15 мин & 11{,}5 & \ensuremath{-}32 & 94{,}2 & 175{,}9 & \ensuremath{-}1\,152 & 87{,}3 \\
+расписание, $\Delta t=$ 1 ч & 23{,}4 & \ensuremath{-}67 & 49{,}6 & 176{,}8 & \ensuremath{-}1\,154 & 46{,}3 \\
+расписание, $\Delta t=$ 4 ч & 47{,}4 & \ensuremath{-}135 & 27{,}2 & 182{,}6 & \ensuremath{-}1\,181 & 25{,}8 \\
+расписание, $\Delta t=$ 12 ч & 82{,}0 & \ensuremath{-}255 & 17{,}8 & 192{,}4 & \ensuremath{-}1\,210 & 17{,}0 \\
+расписание, $\Delta t=$ 1 д & 115{,}3 & \ensuremath{-}366 & 14{,}0 & 210{,}8 & \ensuremath{-}1\,261 & 13{,}5 \\
+расписание, $\Delta t=$ 3 д & 196{,}7 & \ensuremath{-}676 & 10{,}1 & 250{,}6 & \ensuremath{-}1\,267 & 9{,}9 \\
+\midrule
+полоса WW, $\gamma=0{,}003$ & 15{,}9 & \ensuremath{-}43 & 40{,}0 & 176{,}4 & \ensuremath{-}1\,156 & 35{,}0 \\
+полоса WW, $\gamma=0{,}001$ & 20{,}9 & \ensuremath{-}55 & 30{,}9 & 177{,}0 & \ensuremath{-}1\,159 & 27{,}2 \\
+полоса WW, $\gamma=0{,}0003$ & 29{,}4 & \ensuremath{-}78 & 23{,}3 & 178{,}1 & \ensuremath{-}1\,162 & 20{,}6 \\
+полоса WW, $\gamma=0{,}0001$ & 40{,}7 & \ensuremath{-}113 & 18{,}2 & 180{,}5 & \ensuremath{-}1\,166 & 16{,}2 \\
+полоса WW, $\gamma=3\cdot10^{-5}$ & 59{,}3 & \ensuremath{-}164 & 14{,}1 & 186{,}3 & \ensuremath{-}1\,179 & 12{,}8 \\
+полоса WW, $\gamma=1\cdot10^{-5}$ & 83{,}9 & \ensuremath{-}242 & 11{,}4 & 194{,}7 & \ensuremath{-}1\,183 & 10{,}6 \\
+полоса WW, $\gamma=3\cdot10^{-6}$ & 122{,}9 & \ensuremath{-}364 & 9{,}3 & 212{,}2 & \ensuremath{-}1\,187 & 8{,}8 \\
+\midrule
+статическая полоса (14 опционов) & 1{,}6 & 0 & 23{,}1 & 1{,}6 & 0 & 23{,}1 \\
+\bottomrule\end{tabular}
+\par\smallskip\footnotesize Для полосы опционов $\varepsilon$ --- ошибка дискретной репликации (вместо ES указан 1\%-квантиль); издержки --- спред 1,5 п.\,волатильности, комиссия Deribit и открытие/закрытие статического шорта перпа.
+\end{table}
+\begin{table}[!htbp]\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Потери непрерывно (каждые 5 мин) хеджированного LP без издержек, \% годовых от капитала.}\label{tab:lvr}
+\begin{tabular}{@{}lrrrrr@{}}\toprule
+$\sigma$ & 30\% & 50\% & 70\% & 90\% & 110\% \\ \midrule
+V2: симуляция & 1{,}12 & 3{,}12 & 6{,}13 & 10{,}10 & 15{,}04 \\
+V2: теория $\sigma^2/8$ & 1{,}12 & 3{,}12 & 6{,}12 & 10{,}12 & 15{,}13 \\
+V3 $\pm25\%$: симуляция & 10{,}6 & 28{,}4 & 51{,}5 & 76{,}4 & 103{,}2 \\
+\bottomrule\end{tabular}\end{table}

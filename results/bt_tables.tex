@@ -1,0 +1,39 @@
+\begin{table}[!htbp]\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Бэктест: позиция V3 $\pm25\%$ в пуле WETH/USDC 0,05\%, 36 окон по 30 дней, капитал 1 млн USDC, издержки перпа 5{,}0 б.п., $m=1$. Доходности --- \% капитала в год.}\label{tab:bt}
+\begin{tabular}{@{}l rrrr rr r@{}}\toprule
+Стратегия & доходн. & волат. & Шарп & просадка & std $\varepsilon$, б.п. & ES$_{5\%}(\varepsilon)$ & $m^*$ \\ \midrule
+LP без хеджа & \ensuremath{-}30{,}2 & 38{,}5 & \ensuremath{-}0{,}78 & \ensuremath{-}119{,}3 & --- & --- & 2{,}50 \\
+LP + статический шорт $x_0$ & \ensuremath{-}28{,}6 & 21{,}0 & \ensuremath{-}1{,}37 & \ensuremath{-}92{,}9 & 629 & \ensuremath{-}1\,790 & 2{,}42 \\
+дельта-хедж, 1 ч & \ensuremath{-}17{,}7 & 2{,}3 & \ensuremath{-}7{,}82 & \ensuremath{-}52{,}6 & 16 & \ensuremath{-}67 & 1{,}88 \\
+дельта-хедж, 4 ч & \ensuremath{-}17{,}2 & 3{,}1 & \ensuremath{-}5{,}59 & \ensuremath{-}51{,}0 & 46 & \ensuremath{-}96 & 1{,}85 \\
+дельта-хедж, 12 ч & \ensuremath{-}17{,}3 & 4{,}5 & \ensuremath{-}3{,}88 & \ensuremath{-}52{,}5 & 89 & \ensuremath{-}233 & 1{,}86 \\
+дельта-хедж, 24 ч & \ensuremath{-}17{,}8 & 5{,}4 & \ensuremath{-}3{,}31 & \ensuremath{-}54{,}0 & 129 & \ensuremath{-}347 & 1{,}88 \\
+полоса WW, $\gamma=3\cdot10^{-4}$ & \ensuremath{-}16{,}0 & 2{,}7 & \ensuremath{-}5{,}82 & \ensuremath{-}48{,}2 & 29 & \ensuremath{-}108 & 1{,}80 \\
+полоса WW, $\gamma=3\cdot10^{-5}$ & \ensuremath{-}17{,}3 & 3{,}6 & \ensuremath{-}4{,}76 & \ensuremath{-}51{,}7 & 51 & \ensuremath{-}163 & 1{,}86 \\
+опционная полоса (статический) & \ensuremath{-}19{,}8 & 3{,}8 & \ensuremath{-}5{,}27 & \ensuremath{-}62{,}0 & 2 & 0 & 1{,}98 \\
+\bottomrule\end{tabular}
+\par\smallskip\footnotesize std $\varepsilon$ и ES$_{5\%}$ --- ошибка хеджа за окно (ценовая компонента PnL плюс реализованный LVR; для опционов --- ошибка репликации). $m^*$ --- множитель комиссий, при котором стратегия выходит в ноль. Просадка --- накопленного PnL в \% капитала (капитал восстанавливается в каждом окне, без реинвестирования).
+\end{table}
+\begin{table}[!htbp]\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Разложение PnL, \% капитала в год.}\label{tab:decomp}
+\begin{tabular}{@{}l rrrr r@{}}\toprule
+Стратегия & комиссии & цена (IL / LVR / премия) & фандинг & издержки & итого \\ \midrule
+LP без хеджа & 20{,}1 & \ensuremath{-}50{,}0 & 0{,}0 & \ensuremath{-}0{,}3 & \ensuremath{-}30{,}2 \\
+LP + статический шорт $x_0$ & 20{,}1 & \ensuremath{-}54{,}5 & 6{,}6 & \ensuremath{-}0{,}9 & \ensuremath{-}28{,}6 \\
+дельта-хедж, 1 ч & 20{,}1 & \ensuremath{-}37{,}7 & 4{,}4 & \ensuremath{-}4{,}6 & \ensuremath{-}17{,}7 \\
+дельта-хедж, 4 ч & 20{,}1 & \ensuremath{-}39{,}0 & 4{,}5 & \ensuremath{-}2{,}8 & \ensuremath{-}17{,}2 \\
+дельта-хедж, 12 ч & 20{,}1 & \ensuremath{-}39{,}9 & 4{,}5 & \ensuremath{-}2{,}0 & \ensuremath{-}17{,}3 \\
+дельта-хедж, 24 ч & 20{,}1 & \ensuremath{-}40{,}7 & 4{,}5 & \ensuremath{-}1{,}7 & \ensuremath{-}17{,}8 \\
+полоса WW, $\gamma=3\cdot10^{-4}$ & 20{,}1 & \ensuremath{-}38{,}6 & 4{,}5 & \ensuremath{-}2{,}0 & \ensuremath{-}16{,}0 \\
+полоса WW, $\gamma=3\cdot10^{-5}$ & 20{,}1 & \ensuremath{-}40{,}4 & 4{,}5 & \ensuremath{-}1{,}6 & \ensuremath{-}17{,}3 \\
+опционная полоса (статический) & 20{,}1 & \ensuremath{-}44{,}7 & 6{,}6 & \ensuremath{-}1{,}9 & \ensuremath{-}19{,}8 \\
+\bottomrule\end{tabular}\end{table}
+\begin{table}[!htbp]\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Окна с наибольшей реализованной волатильностью: PnL без комиссий пула, \% капитала за окно.}\label{tab:worst}
+\begin{tabular}{@{}l rr rrrr@{}}\toprule
+Начало окна & $\sigma_R$ & $\sigma_I$ & дельта 1 ч & дельта 4 ч & полоса WW & опционы \\ \midrule
+24.02.2025 & 92 & 66 & \ensuremath{-}3{,}07 & \ensuremath{-}3{,}13 & \ensuremath{-}3{,}42 & \ensuremath{-}3{,}99 \\
+25.01.2025 & 87 & 66 & \ensuremath{-}5{,}63 & \ensuremath{-}5{,}15 & \ensuremath{-}6{,}15 & \ensuremath{-}3{,}65 \\
+26.03.2025 & 85 & 62 & \ensuremath{-}2{,}59 & \ensuremath{-}3{,}00 & \ensuremath{-}2{,}47 & \ensuremath{-}3{,}66 \\
+29.07.2024 & 84 & 60 & \ensuremath{-}2{,}35 & \ensuremath{-}2{,}53 & \ensuremath{-}2{,}41 & \ensuremath{-}3{,}15 \\
+\bottomrule\end{tabular}\end{table}

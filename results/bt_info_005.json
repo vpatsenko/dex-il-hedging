@@ -1,0 +1,19 @@
+{
+ "pool": "005",
+ "m": 1.0,
+ "k": 0.0005,
+ "vol_adj": 0.0,
+ "fund_src": "Hyperliquid",
+ "exact_fees": false,
+ "opt_spread": 0.004814010073103336,
+ "opt_spread_n": 38,
+ "n_windows": 36,
+ "start": "2024-01-01 02:00:00+00:00",
+ "end": "2026-12-16 01:00:00+00:00",
+ "years": 2.958904109589041,
+ "sigma_R_mean": 0.6402111502028816,
+ "sigma_I_mean": 0.6431,
+ "apr_mean": 0.26019904557870377,
+ "in_range_mean": 0.8429783950617284,
+ "fund_mean_ann": 0.12212292247033071
+}

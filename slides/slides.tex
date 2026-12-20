@@ -1,0 +1,251 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+\usetheme{Madrid}
+\usepackage{amsmath,amssymb,booktabs,graphicx}
+\usepackage{fontspec}
+\IfFontExistsTF{PT Sans}{\setmainfont{PT Sans}[Ligatures=TeX]\setsansfont{PT Sans}[Ligatures=TeX]}{\setmainfont{DejaVu Sans}[Scale=0.92,Ligatures=TeX]\setsansfont{DejaVu Sans}[Scale=0.92,Ligatures=TeX]}
+\IfFontExistsTF{PT Mono}{\setmonofont{PT Mono}}{\setmonofont{DejaVu Sans Mono}[Scale=0.85]}
+\usepackage{polyglossia}
+\setmainlanguage{russian}
+\setotherlanguage{english}
+\IfFontExistsTF{PT Sans}{\newfontfamily\cyrillicfont{PT Sans}[Ligatures=TeX]\newfontfamily\cyrillicfontsf{PT Sans}[Ligatures=TeX]}{%
+  \newfontfamily\cyrillicfont{DejaVu Sans}[Scale=0.92,Ligatures=TeX]\newfontfamily\cyrillicfontsf{DejaVu Sans}[Scale=0.92,Ligatures=TeX]}
+\IfFontExistsTF{PT Mono}{\newfontfamily\cyrillicfonttt{PT Mono}}{\newfontfamily\cyrillicfonttt{DejaVu Sans Mono}[Scale=0.85]}
+\usefonttheme{professionalfonts}
+\graphicspath{{fig/}}
+\input{numbers.tex}
+
+\title[Хеджирование IL в Uniswap V3]{Хеджирование impermanent loss в Uniswap V3}
+\subtitle{Окупается ли хедж позиции поставщика ликвидности:\\бэктест на данных 2024--2026}
+\author[В. Паценко]{Владимир Паценко}
+\institute[МФТИ]{МФТИ \\ Курсовой проект по математическим финансам}
+\date{Декабрь 2026}
+
+\newcommand{\src}[1]{\vfill{\scriptsize\color{gray}#1}}
+\newcommand{\subcap}[1]{{\scriptsize\color{gray}#1\par}}
+\newcommand{\bignum}[2]{{\fontsize{16}{19}\selectfont\bfseries\color{#1}#2}}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\section{Постановка}
+
+\begin{frame}{Данные и постановка}
+  \begin{columns}[T]
+    \column{0.37\textwidth}
+    \begin{block}{Позиция}
+      Uniswap V3, WETH/USDC 0,05\%, диапазон $\pm25\%$, 1 млн USDC, 30 дней
+    \end{block}
+    \begin{block}{Хедж}
+      Перп Hyperliquid (расписание или полоса) или 14 опционов Deribit
+    \end{block}
+    \footnotesize
+    \begin{itemize}
+      \item \nnHours{} часовых свечей ETH (Binance)
+      \item фандинг Hyperliquid: +\nfund\% в год
+      \item DVOL Deribit; комиссии пула (DefiLlama): \napr\% в год
+    \end{itemize}
+    \column{0.6\textwidth}
+    \includegraphics[width=\linewidth]{market.pdf}
+    \subcap{\nnWin{} окон по 30 дней, январь 2024 - декабрь 2026. ETH прошёл от 2300 до 4900 и обратно до 1500.}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Три стратегии хеджирования}
+  \begin{columns}[T]
+    \column{0.32\textwidth}
+    \begin{block}{1 · По расписанию}
+      \small
+      Дельта-хедж: шортим перп на столько ETH, сколько сейчас в пуле.
+      Каждые 1, 4, 12 или 24 часа подгоняем шорт под новую дельту.
+      \medskip
+
+      \textbf{+} просто\\
+      \textbf{−} торгует и на шуме; частота - компромисс точности и издержек
+    \end{block}
+    \column{0.32\textwidth}
+    \begin{block}{2 · По полосе}
+      \small
+      Тот же дельта-хедж, но вокруг дельты задаём коридор Уолли--Уилмотта: у нас $\approx\pm8$ ETH, это движение ETH примерно на 1\%.
+      Торгуем, только когда шорт вышел из коридора, и подтягиваем до его края.
+      \medskip
+
+      \textbf{+} не тратит сделки на шум\\
+      \textbf{−} всё равно платит LVR
+    \end{block}
+    \column{0.32\textwidth}
+    \begin{alertblock}{3 · Опционы}
+      \small
+      По Карру--Мадану в начале окна покупаем 7 путов и 7 коллов на страйках диапазона (при цене 3000 - от 2400 до 3750) и один раз шортим перп.
+      К экспирации выплата опционов $\approx$ IL при любой траектории цены.
+      \medskip
+
+      \textbf{+} нет ошибки хеджа, не боится скачков\\
+      \textbf{−} премия заранее, по подразумеваемой волатильности
+    \end{alertblock}
+  \end{columns}
+  \vfill
+  \begin{block}{}
+    \small Бенчмарк - LP без хеджа; везде одна позиция, издержки перпа 5 б.п., фандинг Hyperliquid.
+  \end{block}
+\end{frame}
+
+\begin{frame}{Почему LP теряет даже с хеджем}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+    \begin{alertblock}{Доход хеджированного LP}
+      \centering комиссии $-$ LVR $+$ фандинг $-$ издержки
+    \end{alertblock}
+    \begin{itemize}
+      \item \textbf{LVR} - потеря на арбитражёрах: пул торгует по цене, которая уже отстала от рынка.
+      \item Быстро растёт с волатильностью: при $\sigma=70\%$ - $\approx$\nlossSeventy\% капитала в год.
+      \item ETH в 2024--2026: $\sigma\approx$\nsigInR\%, потери $\approx$\nlossAt\% против комиссий $\approx$\nwwFees\%. Безубыточно только при $\sigma$ ниже $\approx$\nsigBe\%.
+    \end{itemize}
+    \column{0.52\textwidth}
+    \includegraphics[width=\linewidth]{lvr.pdf}
+  \end{columns}
+  \vfill
+  \begin{block}{}
+    Хедж убирает риск цены, но не LVR: всё решает, покрывают ли его комиссии.
+  \end{block}
+\end{frame}
+
+\section{Бэктест}
+
+\begin{frame}{Что даёт хедж}
+  \begin{columns}[c]
+    \column{0.38\textwidth}
+    \begin{block}{Волатильность в год}
+      \bignum{blue!50!black}{\nlpVol\% $\to$ \nwwVol\%}\\[1mm]
+      \small без хеджа $\to$ полоса Уолли--Уилмотта
+    \end{block}
+    \begin{block}{Доходность в год}
+      \bignum{blue!50!black}{\nlpRet\% $\to$ \nwwRet\%}
+    \end{block}
+    \begin{alertblock}{Прибыльных окон}
+      \bignum{red!60!black}{\nwwPos{} из \nnWin}\\[1mm]
+      \small с хеджем; без хеджа - \nlpPos{} из \nnWin
+    \end{alertblock}
+    \column{0.59\textwidth}
+    \includegraphics[width=\linewidth]{equity.pdf}
+    \subcap{Без хеджа результат определяется направлением ETH. С хеджем он ровный, но остаётся отрицательным.}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Куда уходят деньги}
+  \begin{columns}[c]
+    \column{0.52\textwidth}
+    \includegraphics[width=\linewidth]{waterfall.pdf}
+    \column{0.45\textwidth}
+    \begin{itemize}\setlength{\itemsep}{1.5mm}
+      \item \textbf{Комиссии пула:} +\nwwFees\% в год
+      \item \textbf{LVR:} \nwwLvr\% - почти вдвое больше комиссий
+      \item \textbf{Фандинг:} +\nwwFund\% - шорт перпа получает плату от лонгов
+      \item \textbf{Издержки:} \nwwCostAnn\% на сделки и открытие позиций
+      \item \textbf{Безубыточность:} комиссии позиции должны быть в \nwwMstar{} раза выше средних по пулу
+    \end{itemize}
+  \end{columns}
+  \vfill
+  \begin{alertblock}{}
+    Комиссии покрывают только половину LVR; фандинг и аккуратное исполнение разрыв не закрывают.
+  \end{alertblock}
+\end{frame}
+
+\begin{frame}{Сравнение стратегий: \nnWin{} окон, 2024--2026}
+  \centering\footnotesize\setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.25}
+  \begin{tabular}{@{}l rrrrrr@{}}\toprule
+    Стратегия & Доходн., \% & Волат., \% & Просадка, \% & Ошибка, б.п. & В плюсе & $m^*$ \\ \midrule
+    LP без хеджа & \nretLp & \nvolLp & \nmddLp & --- & \nposLp & \nmstarLp \\
+    Дельта-хедж, 1 ч & \nretOne & \nvolOne & \nmddOne & \nepsOne & \nposOne & \nmstarOne \\
+    Дельта-хедж, 4 ч & \nretFour & \nvolFour & \nmddFour & \nepsFour & \nposFour & \nmstarFour \\
+    Дельта-хедж, 24 ч & \nretDay & \nvolDay & \nmddDay & \nepsDay & \nposDay & \nmstarDay \\
+    \textbf{Полоса Уолли--Уилмотта} & \textbf{\nretWw} & \textbf{\nvolWw} & \nmddWw & \nepsWw & \nposWw & \nmstarWw \\
+    Опционы (14 страйков) & \noptRet & \nvolOpt & \nmddOpt & \nepsOpt & \nposOpt & \nmstarOpt \\
+    \bottomrule
+  \end{tabular}
+
+  \medskip
+  \raggedright
+  \subcap{Просадка - накопленного PnL в \% капитала (капитал восстанавливается каждое окно); ошибка - разброс ошибки хеджа за окно;
+  «в плюсе» - прибыльных окон из \nnWin; $m^*$ - во сколько раз комиссии позиции должны превышать средние по пулу для выхода в ноль.}
+  \vfill
+  \begin{alertblock}{}
+    Лучшая стратегия - полоса Уолли--Уилмотта: \nwwRet\% в год при волатильности \nwwVol\%.
+  \end{alertblock}
+\end{frame}
+
+\begin{frame}{Расписание против полосы}
+  \begin{columns}[c]
+    \column{0.44\textwidth}
+    \begin{block}{Расписание}
+      Шорт подгоняется под дельту позиции каждые 1--24 часа.
+    \end{block}
+    \begin{block}{Полоса Уолли--Уилмотта}
+      Сделка, только когда шорт вышел из коридора вокруг дельты.
+    \end{block}
+    \small При издержках $\approx$\nwwCost{} б.п.\ за окно разброс ошибки \textbf{\nwwEps} б.п.\ у полосы против \textbf{\ntwelveEps} у хеджа раз в 12 ч.
+    \column{0.53\textwidth}
+    \includegraphics[width=\linewidth]{frontier.pdf}
+  \end{columns}
+  \vfill
+  \begin{alertblock}{}
+    Полоса втрое точнее расписания при тех же издержках - как и в симуляциях.
+  \end{alertblock}
+\end{frame}
+
+\begin{frame}{Опционы против дельта-хеджа}
+  \begin{columns}[c]
+    \column{0.52\textwidth}
+    \includegraphics[width=\linewidth]{options.pdf}
+    \column{0.45\textwidth}
+    \begin{itemize}\setlength{\itemsep}{1.5mm}
+      \item \textbf{Ошибка хеджа:} \nepsOpt{} б.п.\ против \nepsOne--\nepsDay{} у дельта-хеджа; со скачками (симуляция) - \nstripErr{} против $\ge$\njumpStd
+      \item \textbf{Цена:} премия выше реализованного LVR в \nabove{} окнах из \nnWin, в среднем в \npremRatio{} раза
+      \item \textbf{Почему:} пока цена в диапазоне, реализованная волатильность \nsigRin\% против подразумеваемой \nsigIrms\%
+      \item \textbf{Итог:} \noptRet\% в год против \nwwRet\% у полосы; при оценке по DVOL $-3$ п. - \noptAdj\%
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Устойчивость: по годам и вариантам}
+  \begin{columns}[T]
+    \column{0.49\textwidth}
+    \centering\textbf{PnL по годам, тыс. USDC}\par\smallskip
+    \includegraphics[width=\linewidth]{years.pdf}
+    \raggedright
+    \subcap{2024: без хеджа \nyrLpA{} на росте ETH, с полосой \nyrWwA. 2025: \nyrLpB{} против \nyrWwB. 2026: \nyrLpC{} против \nyrWwC.}
+    \column{0.49\textwidth}
+    \centering\textbf{Варианты бэктеста}\par\smallskip
+    \includegraphics[width=\linewidth]{robust.pdf}
+    \raggedright
+    \subcap{Полоса WW лучшая во всех вариантах. В пуле 0,3\% комиссии выше: \nwwRetPool\% в год.}
+  \end{columns}
+\end{frame}
+
+\section{Итоги}
+
+\begin{frame}{Выводы и ограничения}
+  \begin{columns}[T]
+    \column{0.49\textwidth}
+    \begin{block}{Выводы}
+      \begin{itemize}\setlength{\itemsep}{1mm}
+        \item Хедж снижает волатильность LP с \nlpVol\% до 2--3\% в год
+        \item Но позиция убыточна: комиссии (\nwwFees\%) вдвое меньше LVR (\nwwLvr\%)
+        \item Лучший хедж - полоса Уолли--Уилмотта, \nwwRet\% в год
+        \item Опционы снимают хвостовой риск, но в 2024--2026 стоили дороже
+      \end{itemize}
+    \end{block}
+    \column{0.49\textwidth}
+    \begin{alertblock}{Ограничения}
+      \begin{itemize}\setlength{\itemsep}{1mm}
+        \item Комиссии позиции приняты равными средним по пулу
+        \item Часовые данные: скачки внутри часа не видны
+        \item Одна пара и одна ширина диапазона
+      \end{itemize}
+    \end{alertblock}
+  \end{columns}
+\end{frame}
+
+\end{document}

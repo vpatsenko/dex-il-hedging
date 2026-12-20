@@ -1,0 +1,393 @@
+% Сборка: xelatex report.tex (дважды). На macOS берутся STIX Two, иначе DejaVu.
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{russian}
+\setotherlanguage{english}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{unicode-math}
+\IfFontExistsTF{STIX Two Text}{%
+  \setmainfont{STIX Two Text}[Ligatures=TeX]\setmathfont{STIX Two Math}
+  \newfontfamily\cyrillicfont{STIX Two Text}[Ligatures=TeX]}{%
+  \setmainfont{DejaVu Serif}[Scale=0.92,Ligatures=TeX]\setmathfont{DejaVu Math TeX Gyre}[Scale=0.92]
+  \newfontfamily\cyrillicfont{DejaVu Serif}[Scale=0.92,Ligatures=TeX]}
+\IfFontExistsTF{PT Sans}{\setsansfont{PT Sans}[Ligatures=TeX]\newfontfamily\cyrillicfontsf{PT Sans}[Ligatures=TeX]}{%
+  \setsansfont{DejaVu Sans}[Scale=0.9,Ligatures=TeX]\newfontfamily\cyrillicfontsf{DejaVu Sans}[Scale=0.9,Ligatures=TeX]}
+\IfFontExistsTF{PT Mono}{\setmonofont{PT Mono}[Scale=0.9]\newfontfamily\cyrillicfonttt{PT Mono}[Scale=0.9]}{%
+  \setmonofont{DejaVu Sans Mono}[Scale=0.82]\newfontfamily\cyrillicfonttt{DejaVu Sans Mono}[Scale=0.82]}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{xcolor,booktabs,graphicx,caption,float}
+\usepackage[section]{placeins}
+\renewcommand{\topfraction}{0.9}\renewcommand{\bottomfraction}{0.8}\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.75}\setcounter{topnumber}{3}\setcounter{totalnumber}{5}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black]{hyperref}
+\captionsetup{font=small,labelfont=bf}
+\graphicspath{{../results/}}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Определение}[section]
+\theoremstyle{plain}
+\newtheorem{proposition}[definition]{Утверждение}
+\theoremstyle{remark}
+\newtheorem{remark}[definition]{Замечание}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\ind}{\mathbf{1}}
+\newcommand{\LVR}{\mathrm{LVR}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+\sloppy
+
+\input{../results/sim_macros.tex}
+\InputIfFileExists{../results/bt_macros.tex}{}{}
+
+\title{Хеджирование impermanent loss в Uniswap V3:\\дельта-хедж перпом против статической репликации опционами}
+\author{Владимир Паценко\\\small Курсовой проект по математическим финансам, МФТИ}
+\date{Декабрь 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Позиция поставщика ликвидности (LP) в Uniswap - это проданная гамма: при росте цены пул продаёт
+дорожающий актив, при падении покупает. Мы ставим задачу хеджирования этой позиции и сравниваем три стратегии:
+дельта-хедж бессрочным фьючерсом (перпом) по расписанию, дельта-хедж по полосе Уолли--Уилмотта и
+статическую репликацию набором европейских опционов по формуле Карра--Мадана. Выводим динамику
+хеджированного портфеля (потеря LVR, ошибка дискретизации, издержки) и показываем, что цена статического
+хеджа равна ожидаемому LVR при подразумеваемой волатильности. Симуляции на ГБД и модели Мертона
+подтверждают теорию: порог безубыточности $\sigma^2/8$ для V2, его усиление в $\simConc$ раза для диапазона $\pm25\%$,
+выигрыш хеджа по полосе и уязвимость дельта-хеджа к скачкам. Бэктест на данных ETH 2024--2026
+(Binance, Hyperliquid, Deribit DVOL, Uniswap V3 WETH/USDC, \btWindows{} окна по 30 дней) показывает, что хедж снижает
+волатильность позиции с $\btLpVolann\%$ до 2--3\% годовых, но не делает её прибыльной: комиссии ($\approx20\%$) вдвое
+меньше LVR. Лучшая стратегия --- полоса Уолли--Уилмотта ($\btNarrowRetann\%$ годовых против $\btLpRetann\%$ без хеджа);
+опционная полоса снимает хвостовой риск, но обошлась дороже из-за премии за риск дисперсии.
+\end{abstract}
+
+\tableofcontents
+
+%======================================================================
+\section{Введение}
+
+Децентрализованные биржи с автоматическим маркет-мейкером (AMM) хранят два актива в пуле и
+торгуют по детерминированной формуле. Поставщик ликвидности получает комиссии с каждого обмена,
+но теряет на изменении цены: стоимость его позиции вогнута по цене, и при любом движении он оказывается
+беднее, чем если бы просто держал исходные активы. Эту разницу называют \emph{impermanent loss} (IL).
+
+На воркшопе Vega $\times$ МФТИ (май 2026) был приведён восстановленный PnL почти 33 тысяч позиций LP в пулах
+WETH/USDC сети Base: в плюсе оказались лишь 15,7\%. Главная причина --- IL, особенно при частой перестановке диапазона.
+
+\textbf{Вопрос исследования.} Какой способ хеджирования IL даёт лучшую доходность с поправкой на риск после всех
+издержек? Сравниваем на одинаковом капитале три стратегии:
+\begin{enumerate}
+\item дельта-хедж шортом перпа через фиксированный интервал $\Delta t$ (Леланд);
+\item дельта-хедж по полосе: перебалансировка, только когда дельта выходит из полосы ширины
+$\propto (k\Gamma^2)^{1/3}$ (Уолли--Уилмотт);
+\item статический хедж: покупка конечного набора путов и коллов на страйках диапазона (Карр--Мадан) и
+статический шорт перпа на начальную дельту.
+\end{enumerate}
+
+\textbf{Гипотезы.}
+\textbf{H1}: дельта-хедж убирает бо́льшую часть дисперсии PnL, а ожидаемая доходность сводится к
+<<комиссии $-$ LVR $-$ издержки $+$ фандинг>>.
+\textbf{H2}: при той же точности хедж по полосе дешевле хеджа по расписанию.
+\textbf{H3}: при скачках цены статический опционный хедж надёжнее дельта-хеджа.
+\textbf{H4}: разница между <<волатильностью, которую оплачивают комиссии>> $\sigma_{\text{fee}}$ и реализованной
+волатильностью предсказывает знак PnL хеджированного LP.
+
+%======================================================================
+\section{Обзор литературы}
+
+\textbf{Механика пулов.} Uniswap V2 реализует инвариант $xy=L^2$; Uniswap V3 \cite{adams2021} позволяет
+поставлять ликвидность на диапазоне цен $[p_a,p_b]$, что повышает доходность от комиссий, но
+усиливает IL. Аналитика IL для V3 и его эмпирические оценки --- в \cite{loesch2021}.
+
+\textbf{LVR.} Милионис, Моаллеми, Рафгарден и Чжан \cite{milionis2022} показали, что дельта-хеджированный LP теряет
+с интенсивностью $\ell_t=\tfrac12\sigma^2P_t^2|V''(P_t)|$ (loss-versus-rebalancing): пул торгует с арбитражёрами по
+устаревшим ценам. Для V2 это $\sigma^2/8$ стоимости позиции в год. LVR даёт естественный бенчмарк: хедж окупается,
+только если комиссии его превышают.
+
+\textbf{Статическая репликация.} Карр и Мадан \cite{carrmadan1998} показали, что любая дважды дифференцируемая
+выплата раскладывается в линейную часть и континуум опционов с весом $f''(K)$. Для IL это применили
+Кларк \cite{clark2020} (V2), Дэн, Цзун и Ван \cite{deng2023} (V3: IL --- конечная комбинация путов и коллов на страйках диапазона),
+Фукасава, Мэр и Вунш \cite{fukasawa2023} (IL как взвешенный своп на дисперсию), Мэр и Вунш \cite{maire2024} (рыночно-нейтральный LP),
+Липтон, Лучич и Сепп \cite{lipton2024} (единый статический и динамический подход). Эти работы в основном
+теоретические и проверяют точность репликации, а не сравнивают стратегии после реальных издержек.
+
+\textbf{Хеджирование с издержками.} Леланд \cite{leland1985} учёл пропорциональные издержки поправкой к волатильности;
+Уолли и Уилмотт \cite{ww1997} нашли асимптотически оптимальную полосу бездействия; распределение ошибки дискретного
+хеджа изучали Тофт \cite{toft1996} и Бертсимас, Коган и Ло \cite{bkl2000}.
+
+\textbf{DeFi-практика.} Урусов и соавт.\ \cite{urusov2025bt,urusov2025dyn} --- бэктест и динамическое управление
+ликвидностью в V3; Крестенко и соавт.\ \cite{krestenko2026} --- базисная торговля спот $+$ шорт перпа и
+библиотека Fractal. На воркшопе Vega обсуждались LP без хеджа и базисная торговля по отдельности.
+
+\textbf{Лакуна и вклад.} Динамический хедж LP перпом (с учётом фандинга) и статический опционный хедж
+обычно рассматривают порознь. Мы (i) выводим для обоих единое выражение PnL через LVR и показываем, что
+выбор между ними --- это ставка на разницу подразумеваемой и реализованной волатильности; (ii) количественно
+сравниваем три стратегии в симуляциях и на реальных данных с издержками, фандингом и спредами опционов.
+
+%======================================================================
+\section{Математическая постановка}
+
+\subsection{Модель цены и инструменты}
+Пусть $P_t$ --- цена ETH в USDC. Базовая модель --- геометрическое броуновское движение (ГБД)
+\[
+dP_t=\mu P_t\,dt+\sigma P_t\,dW_t .
+\]
+Для проверки H3 используем модель Мертона со скачками:
+$dP_t/P_{t-}=\mu\,dt+\sigma_d\,dW_t+(e^{J}-1)\,dN_t$, где $N_t$ --- пуассоновский процесс интенсивности $\lambda$,
+$J\sim\mathcal N(m_J,s_J^2)$. Параметры подбираем так, чтобы полная дисперсия совпадала с ГБД:
+$\sigma_d^2+\lambda(m_J^2+s_J^2)=\sigma^2$.
+
+\textbf{Перп.} Шорт $h_t$ ETH в бессрочном фьючерсе даёт PnL $-h_t\,dP_t$ (цену перпа считаем равной споту)
+и фандинг $f_t h_t P_t\,dt$, где $f_t$ --- ставка фандинга в годовом выражении (при $f_t>0$ лонги платят шортам).
+Изменение позиции на $|dh|$ стоит $kP_t|dh|$, $k$ --- издержки в одну сторону (тейкерская комиссия плюс полуспред).
+
+\textbf{Опционы.} Европейские опционы на ETH с экспирацией $T$, цены по Блэку ($r=0$) с подразумеваемой
+волатильностью $\sigma_I$; покупка по цене ask.
+
+\subsection{Позиция Uniswap V3}
+Позиция с ликвидностью $L$ на диапазоне $[p_a,p_b]$ при цене $P$ содержит \cite{adams2021}
+\[
+x(P)=L\Bigl(\tfrac{1}{\sqrt{\bar P}}-\tfrac{1}{\sqrt{p_b}}\Bigr)\ \text{ETH},\qquad
+y(P)=L\bigl(\sqrt{\bar P}-\sqrt{p_a}\bigr)\ \text{USDC},\qquad \bar P=\min(\max(P,p_a),p_b).
+\]
+Стоимость $V(P)=x(P)P+y(P)$; внутри диапазона
+\[
+V(P)=L\Bigl(2\sqrt P-\sqrt{p_a}-\frac{P}{\sqrt{p_b}}\Bigr),\qquad
+\Delta=V'(P)=x(P),\qquad \Gamma=V''(P)=-\frac{L}{2P^{3/2}}<0 .
+\]
+Ниже $p_a$ позиция целиком в ETH ($V$ линейна), выше $p_b$ --- целиком в USDC ($V$ постоянна), там $\Gamma=0$.
+Функция $V$ непрерывно дифференцируема, $V''$ имеет разрывы в $p_a,p_b$. Случай V2: $p_a\to0$, $p_b\to\infty$,
+$V=2L\sqrt P$.
+
+\begin{definition}
+\emph{Impermanent loss} относительно стратегии <<держать>> (HODL) с начальными количествами $x_0=x(P_0)$, $y_0=y(P_0)$:
+\[
+g(P)=V^{H}(P)-V(P)=V(P_0)+x_0(P-P_0)-V(P)\ \ge 0 .
+\]
+\end{definition}
+$g$ выпукла, $g(P_0)=g'(P_0)=0$, $g''=-V''$.
+
+\textbf{Коэффициент концентрации.} Положим $\kappa(P)=2L\sqrt P/V(P)$. Для V2 $\kappa\equiv1$; для симметричного
+диапазона $[P_0/r,\,rP_0]$ в центре $\kappa(P_0)=(1-r^{-1/2})^{-1}$; при $r=1{,}25$ получаем $\kappa=\simConc$.
+
+\textbf{Комиссии.} Позиция получает комиссии $dF_t=\varphi_t\,dt$, только пока $P_t\in(p_a,p_b)$. На данных
+используем модель $\varphi_t=m\,a_t\,V(P_t)\ind\{P_t\in(p_a,p_b)\}$, где $a_t$ --- доходность комиссий пула
+(комиссии/TVL, годовые), $m$ --- множитель, показывающий, во сколько раз позиция зарабатывает на доллар больше
+среднего по пулу.
+
+\subsection{Хеджированный портфель и LVR}
+Капитал LP, шортящего $h_t$ перпа:
+\begin{equation}\label{eq:wealth}
+dW_t=dV(P_t)+dF_t-h_t\,dP_t+f_t h_tP_t\,dt-kP_t\,|dh_t| .
+\end{equation}
+
+\begin{proposition}[LVR]\label{prop:lvr}
+При непрерывном хедже $h_t=x(P_t)$ без издержек в модели ГБД
+\[
+dW_t=\bigl(\varphi_t-\ell_t+f_tx(P_t)P_t\bigr)dt,
+\]
+где
+\[
+\ell_t=\tfrac12\sigma^2P_t^2|V''(P_t)|=\frac{\sigma^2L\sqrt{P_t}}{4}\ind\{P_t\in(p_a,p_b)\}
+=\frac{\sigma^2}{8}\,\kappa(P_t)\,V(P_t).
+\]
+\end{proposition}
+\begin{proof}
+$V\in C^1$, а $V''$ ограничена и кусочно-непрерывна, поэтому по формуле Ито (в форме Ито--Танаки, локальное время
+в $p_a,p_b$ не возникает, так как $V'$ непрерывна) $dV=V'dP+\tfrac12V''\sigma^2P^2dt$. Подставляя в \eqref{eq:wealth}
+$h=V'=x$, получаем, что члены с $dP$ сокращаются.
+\end{proof}
+
+Итак, хеджированный LP получает комиссии и фандинг и платит <<налог на волатильность>> $\ell_t$. Для V2
+$\ell/V=\sigma^2/8$: при $\sigma=70\%$ это $6{,}1\%$ годовых. Позиция V3 в центре диапазона $\pm25\%$ теряет
+в $\simConc$ раза больше, около $\simLvrAnnP\%$ годовых. Хедж окупается, только если доходность комиссий выше.
+
+\begin{definition}[волатильность комиссий]
+$\sigma_{\text{fee}}$ --- волатильность, при которой LVR равен комиссиям: $\varphi=\ell\iff
+\sigma_{\text{fee}}^2=8\varphi/(\kappa V)=8ma/\kappa$. Без издержек и фандинга хеджированный LP прибылен
+тогда и только тогда, когда $\sigma_{\text{fee}}>\sigma$ (гипотеза H4).
+\end{definition}
+
+\subsection{Дискретный хедж: ошибка и издержки}
+При перебалансировке в моменты $t_j=j\Delta t$ ($h_t=x(P_{t_j})$ на $[t_j,t_{j+1})$) ошибка хеджа
+\[
+\varepsilon_T=\Bigl(V(P_T)-V(P_0)-\int_0^Th_t\,dP_t\Bigr)+\int_0^T\ell_t\,dt
+=\sum_j\int_{t_j}^{t_{j+1}}\bigl(x(P_t)-x(P_{t_j})\bigr)dP_t+o(1).
+\]
+\begin{proposition}[ошибка дискретизации; \cite{toft1996,bkl2000}]\label{prop:err}
+При $\Delta t\to0$: $\E\varepsilon_T\approx0$ и
+\[
+\Var\varepsilon_T\approx\frac{\Delta t}{2}\,\E\!\int_0^T\Gamma_t^2\sigma^4P_t^4\,dt
+=\frac{\Delta t}{8}\,\sigma^4L^2\,\E\!\int_0^TP_t\ind\{P_t\in(p_a,p_b)\}\,dt .
+\]
+\end{proposition}
+\begin{proof}[Набросок]
+На шаге $x(P_t)-x(P_{t_j})\approx\Gamma_{t_j}(P_t-P_{t_j})$ и
+$\int_{t_j}^{t_{j+1}}(P_t-P_{t_j})dP_t=\tfrac12\bigl((\Delta P_j)^2-\sigma^2P_{t_j}^2\Delta t\bigr)+o(\Delta t)$.
+Поскольку $(\Delta P_j)^2\approx\sigma^2P_{t_j}^2\Delta t\,Z_j^2$, $Z_j\sim\mathcal N(0,1)$, $\Var Z^2=2$, слагаемые
+некоррелированы и имеют дисперсию $\tfrac12\Gamma^2\sigma^4P^4\Delta t^2$; суммирование по $T/\Delta t$ шагам даёт формулу.
+\end{proof}
+
+\begin{proposition}[издержки, \cite{leland1985}]\label{prop:cost}
+Ожидаемые издержки хеджа по расписанию
+\[
+\E C_T\approx\mathrm{Le}\cdot\E\!\int_0^T\ell_t\,dt,\qquad \mathrm{Le}=\frac{2k}{\sigma}\sqrt{\frac{2}{\pi\,\Delta t}} .
+\]
+\end{proposition}
+\begin{proof}[Набросок]
+За шаг дельта меняется на $|\Gamma|P\sigma\sqrt{\Delta t}\,|Z|$, $\E|Z|=\sqrt{2/\pi}$, сделка стоит
+$kP\,|\Gamma|P\sigma\sqrt{\Delta t}\,|Z|$. Деля на $\Delta t$ и сравнивая с $\ell=\tfrac12\sigma^2P^2|\Gamma|$, получаем отношение $\mathrm{Le}$.
+\end{proof}
+Это поправка Леланда: дискретно хеджированный LP теряет как при эффективной волатильности
+$\hat\sigma^2=\sigma^2(1+\mathrm{Le})$. Ошибка убывает как $\sqrt{\Delta t}$, издержки растут как $1/\sqrt{\Delta t}$.
+Минимизируя критерий $J(\Delta t)=\Var\varepsilon_T+\lambda\,\E C_T$ при $P\approx P_0$, получаем
+\[
+\Delta t^*=\Bigl(\frac{2\lambda k\sqrt{2/\pi}}{\sigma^3L\sqrt{P_0}}\Bigr)^{2/3}.
+\]
+
+\textbf{Хедж по полосе.} Уолли и Уилмотт \cite{ww1997} показали, что при экспоненциальной полезности с неприятием
+риска $\gamma$ оптимальна полоса бездействия $|h_t-x(P_t)|\le H(P_t)$,
+\[
+H(P)=\Bigl(\frac{3kP\Gamma(P)^2}{2\gamma}\Bigr)^{1/3},
+\]
+а при выходе из неё позиция сдвигается до ближайшей границы. Полоса узкая там, где гамма велика, и исчезает
+вне диапазона.
+
+\subsection{Статическая репликация}
+\begin{proposition}[Карр--Мадан для IL V3; \cite{carrmadan1998,deng2023}]\label{prop:cm}
+\[
+g(P_T)=\int_{p_a}^{P_0}\frac{L}{2K^{3/2}}(K-P_T)^+\,dK+\int_{P_0}^{p_b}\frac{L}{2K^{3/2}}(P_T-K)^+\,dK .
+\]
+\end{proposition}
+\begin{proof}
+Для $f\in C^1$ с кусочно-непрерывной $f''$ и $f(P_0)=f'(P_0)=0$ выполнено
+$f(S)=\int_0^{P_0}f''(K)(K-S)^+dK+\int_{P_0}^\infty f''(K)(S-K)^+dK$ (дважды интегрируем по частям).
+Для $f=g$ имеем $g''=-V''=\frac{L}{2K^{3/2}}\ind\{K\in(p_a,p_b)\}$.
+\end{proof}
+
+Итак, IL позиции V3 --- это проданная полоса путов (страйки от $p_a$ до $P_0$) и коллов (от $P_0$ до $p_b$).
+На практике берём узлы $p_a=K_0<\dots<K_n=P_0<\dots<K_{2n}=p_b$ (геометрическая сетка) и реплицируем
+кусочно-линейную интерполяцию $\tilde g$ функции $g$; веса равны скачкам наклона $\tilde g$ в узлах.
+Вне $[p_a,p_b]$ функция $g$ линейна, поэтому $\tilde g-g\ge0$ отлично от нуля только внутри ячеек и не превосходит
+$\max_K\tfrac18|V''(K)|\,(K_{i+1}-K_i)^2$. На рис.~\ref{fig:strip} показана полоса из 14 опционов ($n=6$).
+
+\textbf{Стратегия 3:} в момент $0$ купить полосу (премия $\Pi_0$) и зашортить $x_0$ перпа. Тогда
+\[
+W_T-W_0=F_T+\int_0^Tf_tx_0P_t\,dt-\Pi_0-C^{\text{opt}}+\bigl(\tilde g(P_T)-g(P_T)\bigr),
+\]
+т.\,е.\ ценовой риск полностью снят, остаётся неотрицательная ошибка дискретизации.
+
+\begin{proposition}[цена статического хеджа = ожидаемый LVR]\label{prop:price}
+Если опционы оцениваются по Блэку с волатильностью $\sigma_I$ (мера $\Q$, $r=0$), то
+\[
+\Pi_0=\E^{\Q}g(P_T)=\E^{\Q}\!\int_0^T\ell_t^{(\sigma_I)}\,dt .
+\]
+\end{proposition}
+\begin{proof}
+По формуле Ито $g(P_T)=\int_0^T(x_0-x(P_t))\,dP_t+\int_0^T\ell^{(\sigma_I)}_t\,dt$; под $\Q$ цена --- мартингал,
+и стохастический интеграл с ограниченным интегрантом имеет нулевое среднее.
+\end{proof}
+
+\textbf{Следствие.} Дельта-хедж платит LVR по \emph{реализованной} волатильности плюс издержки
+$\mathrm{Le}\cdot\LVR$; статический хедж платит LVR по \emph{подразумеваемой} волатильности плюс спред опционов.
+Разница ожидаемых результатов --- ставка на премию за риск дисперсии $\sigma_I^2-\sigma_R^2$. На рынке ETH обычно
+$\sigma_I>\sigma_R$, поэтому статический хедж в среднем дороже, но страхует от скачков (H3).
+
+\subsection{Критерии сравнения}
+Для каждой стратегии на окнах по 30 дней считаем: доходность после издержек и фандинга (годовую, в \% капитала),
+волатильность, коэффициент Шарпа, максимальную просадку и стандартное отклонение ошибки хеджа
+$\varepsilon$ --- ценовой компоненты PnL без комиссий, фандинга и издержек. Параметры динамических стратегий
+($\Delta t$, $\gamma$) выбираем по критерию $\min\ \Var\varepsilon+\lambda\,\E C$.
+
+%======================================================================
+\section{Симуляции}
+
+\textbf{Постановка.} $P_0=3000$, капитал $10^6$ USDC, диапазон $[P_0/1{,}25;\,1{,}25P_0]$, $T=30$ дней, шаг
+симуляции 5 минут, 4000 траекторий, $\sigma=70\%$, издержки перпа $k=5$ б.п. Модель Мертона: $\lambda=5$ скачков
+в год, $m_J=-0{,}06$, $s_J=0{,}12$, $\sigma_d=\simSdDiff\%$ (та же полная дисперсия). Для полосы опционов
+--- 14 страйков, цены по Блэку при $\sigma_I=\sigma$, ask на 1,5 п.\ волатильности выше, комиссия Deribit $0{,}03\%$
+базового актива. Код: \texttt{notebooks/01\_simulations.ipynb}.
+
+\textbf{Порог $\sigma^2/8$ (табл.~\ref{tab:lvr}, рис.~\ref{fig:lvr}).} Потери непрерывно хеджированной V2 совпадают с
+$\sigma^2/8$ с точностью до сотых процента при всех $\sigma$ от 30 до 110\%. Позиция V3 $\pm25\%$ теряет в 7--9,5 раза
+больше, чем V2: множитель меньше $\kappa=\simConc$, и чем выше $\sigma$, тем больше времени цена проводит вне диапазона. За 30 дней при $\sigma=70\%$ ожидаемый
+LVR равен $\simLvrMonth$ б.п.\ капитала со стандартным отклонением $\simLvrMonthStd$ б.п.: разброс
+определяется тем, сколько времени цена провела в диапазоне.
+
+\begin{figure}[!htbp]\centering
+\includegraphics[width=\textwidth]{fig_lvr.pdf}
+\caption{Слева: потери непрерывно хеджированной позиции V2 и теоретический уровень $\sigma^2/8$.
+Справа: та же величина для V3 $\pm25\%$ (лог.\ шкала).}\label{fig:lvr}
+\end{figure}
+
+\input{../results/sim_tables.tex}
+
+\textbf{Ошибка и издержки от шага (рис.~\ref{fig:dt}).} Стандартное отклонение ошибки растёт строго как $\sqrt{\Delta t}$
+(от 6,7 б.п.\ при 5 минутах до 197 б.п.\ при 3 днях), издержки падают как $1/\sqrt{\Delta t}$; обе зависимости совпадают
+с утверждениями~\ref{prop:err} и~\ref{prop:cost} без подгонки параметров.
+
+\begin{figure}[!htbp]\centering
+\includegraphics[width=0.72\textwidth]{fig_dt.pdf}
+\caption{Ошибка дискретного хеджа и издержки в зависимости от шага перебалансировки; линии --- теория.}\label{fig:dt}
+\end{figure}
+
+\textbf{H2: полоса против расписания (рис.~\ref{fig:frontier}).} На плоскости <<издержки --- риск>> хедж по полосе
+лежит строго ниже: при одинаковых издержках $\approx14$ б.п.\ за месяц std ошибки 59 б.п.\ против 115 б.п.\ у
+ежедневного хеджа, при $\approx30$ б.п.\ --- 21 против 47. Полоса торгует, только когда гамма велика и дельта
+действительно ушла, и не тратит сделки на шум. \textbf{Гипотеза H2 подтверждается.}
+
+\begin{figure}[!htbp]\centering
+\includegraphics[width=0.72\textwidth]{fig_frontier.pdf}
+\caption{Риск (std ошибки хеджа) против издержек. Сплошные линии --- ГБД, пунктир --- модель Мертона.}\label{fig:frontier}
+\end{figure}
+
+\textbf{H3: скачки (рис.~\ref{fig:jumps}).} В модели Мертона частая перебалансировка не помогает: std ошибки не
+опускается ниже $\approx175$ б.п.\ даже при шаге 5 минут, а ожидаемая потеря от скачков ($\simMertonJump$ б.п.\ за
+месяц) добавляется к диффузионному LVR ($\simMertonLvr$ б.п.). Хвост тяжёлый: ES$_{1\%}$ ошибки около $-1150$ б.п.,
+т.\,е.\ в худшем 1\% месяцев хеджированный LP теряет ещё 11\% капитала сверх LVR. Статическая полоса нечувствительна
+к траектории: её ошибка --- только дискретизация ($\simStripErr$ б.п.). \textbf{Гипотеза H3 подтверждается.}
+
+\textbf{Цена статического хеджа.} Премия полосы по Блэку при $\sigma_I=70\%$ равна $\simStripPrem$ б.п., а средний LVR
+за месяц $\simLvrMonth$ б.п., что согласуется с утверждением~\ref{prop:price} (разница --- дискретизация и ошибка
+Монте-Карло). Издержки входа $\simStripCost$ б.п.\ сопоставимы с хеджем по полосе.
+
+\begin{figure}[!htbp]\centering
+\includegraphics[width=\textwidth]{fig_jumps.pdf}
+\caption{Распределение PnL хеджированной позиции за 30 дней без комиссий пула (после издержек).
+Пунктир --- 1\%-квантиль для часового хеджа.}\label{fig:jumps}
+\end{figure}
+
+\begin{figure}[!htbp]\centering
+\includegraphics[width=\textwidth]{fig_strip.pdf}
+\caption{Статическая репликация IL позиции V3 $\pm25\%$ (капитал $10^6$ USDC) полосой из 14 опционов.}\label{fig:strip}
+\end{figure}
+
+%======================================================================
+\input{backtest}
+\input{conclusions}
+
+%======================================================================
+\begin{thebibliography}{99}\small
+\bibitem{adams2021} Adams H., Zinsmeister N., Salem M., Keefer R., Robinson D. \emph{Uniswap v3 Core}. Whitepaper, 2021.
+\bibitem{loesch2021} Loesch S., Hindman N., Richardson M.\,B., Welch N. \emph{Impermanent Loss in Uniswap v3}. arXiv:2111.09192, 2021.
+\bibitem{milionis2022} Milionis J., Moallemi C.\,C., Roughgarden T., Zhang A.\,L. \emph{Automated Market Making and Loss-Versus-Rebalancing}. arXiv:2208.06046, 2022.
+\bibitem{carrmadan1998} Carr P., Madan D. \emph{Towards a Theory of Volatility Trading}. In: Volatility, Risk Books, 1998.
+\bibitem{deng2023} Deng J., Zong H., Wang Y. \emph{Static Replication of Impermanent Loss for Concentrated Liquidity Provision in Decentralised Markets}. Operations Research Letters, 2023; arXiv:2205.12043.
+\bibitem{clark2020} Clark J. \emph{The Replicating Portfolio of a Constant Product Market}. SSRN, 2020.
+\bibitem{maire2024} Maire B., Wunsch M. \emph{Market Neutral Liquidity Provision}. Ledger 9, 2024.
+\bibitem{fukasawa2023} Fukasawa M., Maire B., Wunsch M. \emph{Weighted Variance Swaps Hedge against Impermanent Loss}. Quantitative Finance 23(6), 901--911, 2023.
+\bibitem{lipton2024} Lipton A., Lucic V., Sepp A. \emph{Unified Approach for Hedging Impermanent Loss of Liquidity Provision}. arXiv:2407.05146, 2024.
+\bibitem{leland1985} Leland H. \emph{Option Pricing and Replication with Transactions Costs}. Journal of Finance 40(5), 1985.
+\bibitem{ww1997} Whalley A.\,E., Wilmott P. \emph{An Asymptotic Analysis of an Optimal Hedging Model for Option Pricing with Transaction Costs}. Mathematical Finance 7(3), 1997.
+\bibitem{toft1996} Toft K.\,B. \emph{On the Mean-Variance Tradeoff in Option Replication with Transactions Costs}. JFQA 31(2), 1996.
+\bibitem{bkl2000} Bertsimas D., Kogan L., Lo A. \emph{When Is Time Continuous?} Journal of Financial Economics 55(2), 2000.
+\bibitem{urusov2025bt} Urusov A., Berezovskiy R., Yanovich Y. \emph{Backtesting Framework for Concentrated Liquidity Market Makers on Uniswap V3}. 2025.
+\bibitem{urusov2025dyn} Urusov A. et al. \emph{Dynamic Liquidity Provision in Decentralized Markets}. arXiv:2505.15338, 2025.
+\bibitem{krestenko2026} Krestenko A. et al. \emph{Dynamic Collateral Control for Permissionless Spot Perpetual Basis Trading}. arXiv:2605.05089, 2026.
+\end{thebibliography}
+
+\end{document}
